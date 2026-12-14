@@ -4,8 +4,8 @@
    - Para adicionar questões, edite dados/questoes.json (veja o LEIA-ME.md). */
 "use strict";
 /* Endereço e chave pública do Supabase (a chave "anon" é feita para ficar no app; as questões só saem com chave de usuário válida) */
-const SUPABASE_URL = "COLOQUE_AQUI_A_URL";
-const SUPABASE_ANON = "COLOQUE_AQUI_A_CHAVE_ANON";
+const SUPABASE_URL = "https://muanpcefevthokltkpxx.supabase.co";
+const SUPABASE_ANON = "sb_publishable_F10IB4ZEPHLPDUgi5EQbKA_a1H7WN2X";
 const $app = document.getElementById("app");
 const $topo = document.getElementById("topo");
 const $abas = document.getElementById("abas");
@@ -36,7 +36,7 @@ const ehCE = q => Object.keys(q.alternativas || {}).length === 2;
 const instalado = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 async function rpc(fn, corpo) {
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: "POST", headers: { apikey: SUPABASE_ANON, Authorization: "Bearer " + SUPABASE_ANON, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: "POST", headers: { apikey: SUPABASE_ANON, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
   if (!r.ok) { const e = new Error((await r.text()) || r.status); e.status = r.status; throw e; }
   return r.status === 204 ? null : r.json();
 }
