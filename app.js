@@ -99,7 +99,7 @@ function mostrarMenus(v) { $topo.hidden = !v; $abas.hidden = !v; aplicarTema(); 
 /* ---------- capa, login, primeiro acesso, esqueci a senha ---------- */
 function capa() {
   return `<div class="capa"><div class="duas-artes">${ARTE.PM}${ARTE.CBM}</div>
-    <h1>Banco de Questões AOCP</h1><p>Soldado PM-PE e CBM-PE · questões comentadas</p></div>`;
+    <h1>Banco de Questões</h1><p>Soldado PM-PE e CBM-PE · banca AOCP · questões comentadas</p></div>`;
 }
 function traduzErro(m) {
   m = m || "";

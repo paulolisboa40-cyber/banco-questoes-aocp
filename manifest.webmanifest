@@ -1,6 +1,6 @@
 {
-  "name": "Banco de Questões AOCP · PM-PE e CBM-PE",
-  "short_name": "Banco AOCP",
+  "name": "Banco de Questões · PM-PE e CBM-PE",
+  "short_name": "Banco de Questões",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -8,8 +8,21 @@
   "theme_color": "#12305a",
   "lang": "pt-BR",
   "icons": [
-    {"src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png"},
-    {"src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    {
+      "src": "icones/icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icones/icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icones/icone-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
