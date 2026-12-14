@@ -81,3 +81,14 @@ textarea{width:100%;min-height:80px;font-size:13px;border-radius:10px;border:1px
 .grade-l{stroke:var(--borda);stroke-width:1}.eixo{font-size:10px;fill:var(--sub)}
 .vol{fill:var(--borda)}.linha-v{fill:none;stroke:var(--graf);stroke-width:2;stroke-linejoin:round}
 .pt circle{fill:var(--graf);stroke:var(--card);stroke-width:2}.pt .alvo{fill:transparent;stroke:none;cursor:pointer}
+#abas button[hidden]{display:none}
+.abas-login{display:flex;background:var(--fundo);border-radius:12px;padding:4px;margin-bottom:6px}
+.aba{flex:1;border:0;background:none;padding:10px;border-radius:9px;font-size:15px;font-weight:600;color:var(--sub);cursor:pointer}
+.aba.ativo{background:var(--card);color:var(--pri);box-shadow:var(--sombra)}
+.link{display:block;margin:12px auto 0;background:none;border:0;color:var(--pri);font-size:15px;text-decoration:underline;cursor:pointer}
+.sucesso{color:var(--ok);font-weight:600;margin-top:10px}
+.aluno{background:var(--card);border:1px solid var(--borda);border-radius:14px;padding:12px;margin:10px 0;box-shadow:var(--sombra)}
+.al-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.al-top .sub{word-break:break-all}
+.al-bt{margin-top:4px}.btn.mini{padding:9px;font-size:14px;margin-top:8px}
+.btn.perigo-cheio{background:var(--err)}
+.chip.st-ok{color:var(--ok);border-color:var(--ok)}.chip.st-bloq{color:var(--err);border-color:var(--err)}

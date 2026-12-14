@@ -1,15 +1,16 @@
 /* Banco de Questões AOCP · app instalável (PWA)
-   - Cada usuário entra com a própria chave de acesso (lista em dados/usuarios.json, guardada só como "hash").
-   - O desempenho fica salvo separado por usuário, no próprio aparelho.
-   - Para adicionar questões, edite dados/questoes.json (veja o LEIA-ME.md). */
+   - Cada aluno entra com email e senha (Supabase Auth). Só emails liberados pelo administrador recebem as questões.
+   - O desempenho de cada aluno fica salvo na nuvem, separado por email.
+   - Questões e alunos ficam no Supabase, nunca neste repositório (veja o LEIA-ME.md). */
 "use strict";
-/* Endereço e chave pública do Supabase (a chave "anon" é feita para ficar no app; as questões só saem com chave de usuário válida) */
+/* Endereço e chave pública do Supabase. A chave "publishable" é feita para ficar no app: as questões só saem para quem fez login com email liberado. */
 const SUPABASE_URL = "https://muanpcefevthokltkpxx.supabase.co";
 const SUPABASE_ANON = "sb_publishable_F10IB4ZEPHLPDUgi5EQbKA_a1H7WN2X";
+const sb = window.SB_CLIENTE || supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 const $app = document.getElementById("app");
 const $topo = document.getElementById("topo");
 const $abas = document.getElementById("abas");
-let QUESTOES = [], usuario = null, chaveAtual = null, timerSync = null, prog = null, sessao = null, pedidoInstalar = null;
+let QUESTOES = [], usuario = null, timerSync = null, prog = null, sessao = null, pedidoInstalar = null, emRecuperacao = false;
 
 /* Disciplinas de cada edital (Soldado, AOCP 2026) e quantas questões caem na prova */
 const CONCURSOS = {
@@ -30,15 +31,15 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
 const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
 const embaralhar = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const normalizar = c => c.trim().toUpperCase().replace(/\s+/g, "");
 const hoje = () => new Date().toLocaleDateString("sv-SE");
 const ehCE = q => Object.keys(q.alternativas || {}).length === 2;
 const instalado = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
-async function rpc(fn, corpo) {
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: "POST", headers: { apikey: SUPABASE_ANON, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
-  if (!r.ok) { const e = new Error((await r.text()) || r.status); e.status = r.status; throw e; }
-  return r.status === 204 ? null : r.json();
+const fmtData = d => (d ? d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4) : "");
+async function rpc(fn, args) {
+  const { data, error } = await sb.rpc(fn, args || {});
+  if (error) { const e = new Error(error.message || "erro"); e.servidor = !!error.code || !!error.message; e.rede = /fetch|network|Failed/i.test(error.message || ""); throw e; }
+  return data;
 }
 const chaveProg = id => "bq_prog_" + id;
 function normProg(p) { p = p || {}; p.respostas = p.respostas || {}; p.dias = p.dias || {}; return p; }
@@ -48,7 +49,7 @@ function salvarProg() {
   localStorage.setItem(chaveProg(usuario.id), JSON.stringify(prog));
   clearTimeout(timerSync); timerSync = setTimeout(sincronizar, 1500);
 }
-async function sincronizar() { try { await rpc("salvar_progresso", { chave: chaveAtual, dados: prog }); } catch {} }
+async function sincronizar() { try { await rpc("salvar_meu_progresso", { dados: prog }); } catch {} }
 window.addEventListener("online", () => usuario && sincronizar());
 
 const conc = () => CONCURSOS[prog.concurso] || CONCURSOS.PM;
@@ -59,30 +60,31 @@ const estat = qs => { const r = qs.filter(q => prog.respostas[q.id]); const a = 
 function aplicarTema() { document.body.dataset.tema = prog && prog.concurso ? prog.concurso : ""; }
 
 /* ---------- início ---------- */
+sb.auth.onAuthStateChange(ev => { if (ev === "PASSWORD_RECOVERY") { emRecuperacao = true; telaNovaSenha(); } });
+
 async function iniciar() {
-  const salva = localStorage.getItem("bq_chave");
-  if (!salva) return telaLogin();
+  const { data } = await sb.auth.getSession();
+  if (emRecuperacao) return;
+  if (!data.session) return telaLogin();
   $app.innerHTML = `<p class="carregando">Carregando questões…</p>`;
-  const r = await login(salva);
-  if (r !== true) telaLogin(r);
+  carregar(data.session.user.email);
 }
 
-/* Confere a chave no servidor e baixa as questões. Sem internet, usa a última cópia baixada neste aparelho. */
-async function login(chave) {
+/* Busca as questões e o desempenho no servidor. Sem internet, usa a última cópia baixada neste aparelho. */
+async function carregar(email) {
   let dados;
-  try { dados = await rpc("entrar", { chave }); localStorage.setItem("bq_cache", JSON.stringify({ chave, dados })); }
+  try { dados = await rpc("meus_dados"); localStorage.setItem("bq_cache", JSON.stringify(dados)); }
   catch (e) {
-    if (e.status) { localStorage.removeItem("bq_chave"); localStorage.removeItem("bq_cache"); return /chave invalida/.test(e.message) ? "Chave não encontrada ou desativada. Confira as letras e os traços." : "O servidor recusou o acesso. Tente de novo."; }
-    try { const c = JSON.parse(localStorage.getItem("bq_cache")); if (c && c.chave === chave) dados = c.dados; } catch {}
-    if (!dados) return "Sem conexão com a internet. Conecte-se e tente de novo.";
+    if (/sem acesso/.test(e.message)) { localStorage.removeItem("bq_cache"); return telaBloqueado(email); }
+    try { const c = JSON.parse(localStorage.getItem("bq_cache")); if (c && c.email === (email || "").toLowerCase()) dados = c.dados || c; } catch {}
+    if (!dados) return telaLogin("Não consegui falar com o servidor. Verifique a internet e tente de novo.");
   }
-  chaveAtual = chave; localStorage.setItem("bq_chave", chave);
   QUESTOES = dados.questoes || [];
-  const local = carregarProg(dados.id), remoto = dados.progresso;
+  const local = carregarProg(dados.email), remoto = dados.progresso;
   const p = normProg(local && (!remoto || (local.atualizado || 0) > (remoto.atualizado || 0)) ? local : remoto);
-  entrarComo({ id: dados.id, nome: dados.nome }, p);
+  document.querySelector('#abas [data-tela="admin"]').hidden = !dados.admin;
+  entrarComo({ id: dados.email, nome: dados.nome, admin: dados.admin, validade: dados.validade }, p);
   if (local && p === local) sincronizar();
-  return true;
 }
 
 function entrarComo(u, p) {
@@ -94,30 +96,99 @@ function entrarComo(u, p) {
 }
 function mostrarMenus(v) { $topo.hidden = !v; $abas.hidden = !v; aplicarTema(); if (v) document.getElementById("selo").textContent = conc().nome + " ▾"; }
 
-/* ---------- capa e login ---------- */
-function telaLogin(msg) {
+/* ---------- capa, login, primeiro acesso, esqueci a senha ---------- */
+function capa() {
+  return `<div class="capa"><div class="duas-artes">${ARTE.PM}${ARTE.CBM}</div>
+    <h1>Banco de Questões AOCP</h1><p>Soldado PM-PE e CBM-PE · questões comentadas</p></div>`;
+}
+function traduzErro(m) {
+  m = m || "";
+  if (/Invalid login credentials/i.test(m)) return "Email ou senha incorretos.";
+  if (/Email not confirmed/i.test(m)) return "Confirme seu email: abra a mensagem que enviamos e toque no link.";
+  if (/already registered|already been registered|User already/i.test(m)) return "Este email já tem senha. Use a opção Entrar (ou Esqueci a senha).";
+  if (/Password should be|at least/i.test(m)) return "A senha precisa ter pelo menos 6 caracteres.";
+  if (/rate limit|too many/i.test(m)) return "Muitas tentativas. Espere alguns minutos e tente de novo.";
+  if (/fetch|network/i.test(m)) return "Sem conexão com a internet.";
+  return "Não deu certo: " + m;
+}
+function telaLogin(msg, modo = "entrar", ok) {
   mostrarMenus(false); document.body.dataset.tema = "";
-  $app.innerHTML = `
-  <div class="capa">
-    <div class="duas-artes">${ARTE.PM}${ARTE.CBM}</div>
-    <h1>Banco de Questões AOCP</h1>
-    <p>Soldado PM-PE e CBM-PE · questões comentadas</p>
-  </div>
+  const aba = (m, t) => `<button type="button" class="aba ${modo === m ? "ativo" : ""}" data-m="${m}">${t}</button>`;
+  const campos = {
+    entrar: `<label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
+      <label for="se">Senha</label><input id="se" type="password" autocomplete="current-password" required>
+      <button class="btn">Entrar</button><button type="button" class="link" data-m="esqueci">Esqueci a senha</button>`,
+    cadastro: `<p class="dica" style="margin-top:0">Comprou o acesso? Use o mesmo email que você informou na compra e crie a sua senha.</p>
+      <label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
+      <label for="se">Crie uma senha (mínimo 6 caracteres)</label><input id="se" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="se2">Repita a senha</label><input id="se2" type="password" autocomplete="new-password" minlength="6" required>
+      <button class="btn">Criar minha senha</button>`,
+    esqueci: `<p class="dica" style="margin-top:0">Vamos enviar um link para o seu email. Toque nele e crie uma senha nova.</p>
+      <label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
+      <button class="btn">Enviar link</button>`,
+  };
+  $app.innerHTML = `${capa()}
   <form class="card" id="f">
-    <label for="ch">Sua chave de acesso</label>
-    <input id="ch" autocomplete="off" autocapitalize="characters" placeholder="PMPE-XXXX-XXXX" required>
-    ${msg ? `<p class="erro">${esc(msg)}</p>` : ""}
-    <button class="btn">Entrar</button>
-    <p class="dica">Cada pessoa tem a própria chave, e o desempenho de cada uma fica separado.</p>
+    <div class="abas-login">${aba("entrar", "Entrar")}${aba("cadastro", "Primeiro acesso")}</div>
+    ${campos[modo]}
+    ${msg ? `<p class="${ok ? "sucesso" : "erro"}">${esc(msg)}</p>` : ""}
   </form>
   ${blocoInstalar()}`;
   ligarInstalar();
+  $app.querySelectorAll("[data-m]").forEach(b => b.onclick = () => telaLogin("", b.dataset.m));
+  const f = document.getElementById("f");
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const email = f.em.value.trim().toLowerCase(), b = f.querySelector(".btn"), txt = b.textContent;
+    b.disabled = true; b.textContent = "Aguarde…";
+    const volta = (m, sucesso) => { telaLogin(m, modo, sucesso); const e = document.getElementById("em"); if (e) e.value = email; };
+    try {
+      if (modo === "entrar") {
+        const { data, error } = await sb.auth.signInWithPassword({ email, password: f.se.value });
+        if (error) return volta(traduzErro(error.message));
+        $app.innerHTML = `<p class="carregando">Carregando questões…</p>`;
+        return carregar(data.user.email);
+      }
+      if (modo === "cadastro") {
+        if (f.se.value !== f.se2.value) return volta("As duas senhas não são iguais.");
+        if (!(await rpc("pode_cadastrar", { email }))) return volta("Este email ainda não foi liberado. Fale com quem vendeu o seu acesso.");
+        const { data, error } = await sb.auth.signUp({ email, password: f.se.value, options: { emailRedirectTo: location.origin + location.pathname } });
+        if (error) return volta(traduzErro(error.message));
+        if (!data.session) return telaLogin("Quase lá! Enviamos um link para o seu email. Toque nele e depois entre com a sua senha.", "entrar", true);
+        $app.innerHTML = `<p class="carregando">Carregando questões…</p>`;
+        return carregar(data.user.email);
+      }
+      if (modo === "esqueci") {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+        if (error) return volta(traduzErro(error.message));
+        return telaLogin("Se este email tiver acesso, você vai receber um link em alguns minutos. Confira também a caixa de spam.", "entrar", true);
+      }
+    } catch (e) { b.disabled = false; b.textContent = txt; volta(traduzErro(e.message)); }
+  };
+}
+
+function telaNovaSenha(msg) {
+  mostrarMenus(false);
+  $app.innerHTML = `${capa()}<form class="card" id="f"><b>Crie a sua senha nova</b>
+    <label for="se">Senha nova (mínimo 6 caracteres)</label><input id="se" type="password" autocomplete="new-password" minlength="6" required>
+    <button class="btn">Salvar senha</button>${msg ? `<p class="erro">${esc(msg)}</p>` : ""}</form>`;
   document.getElementById("f").onsubmit = async ev => {
     ev.preventDefault();
-    const b = ev.target.querySelector(".btn"); b.disabled = true; b.textContent = "Conferindo…";
-    const r = await login(normalizar(document.getElementById("ch").value));
-    if (r !== true) telaLogin(r);
+    const { data, error } = await sb.auth.updateUser({ password: ev.target.se.value });
+    if (error) return telaNovaSenha(traduzErro(error.message));
+    emRecuperacao = false; history.replaceState(null, "", location.pathname);
+    $app.innerHTML = `<p class="carregando">Senha salva! Carregando…</p>`;
+    carregar(data.user.email);
   };
+}
+
+function telaBloqueado(email) {
+  mostrarMenus(false);
+  $app.innerHTML = `${capa()}<div class="card"><b>Acesso não liberado</b>
+    <p>O email <b>${esc(email)}</b> está sem acesso no momento: ainda não foi liberado, foi bloqueado ou a assinatura venceu.</p>
+    <p class="dica">Fale com quem vendeu o seu acesso para liberar.</p>
+    <button class="btn sec" id="sair">Entrar com outro email</button></div>`;
+  document.getElementById("sair").onclick = async () => { await sb.auth.signOut(); telaLogin(); };
 }
 
 /* ---------- escolher concurso ---------- */
@@ -154,7 +225,7 @@ function ligarInstalar() {
 /* ---------- navegação ---------- */
 $abas.addEventListener("click", ev => {
   const t = ev.target.closest("button[data-tela]"); if (!t) return;
-  ({ inicio: telaInicio, treinar: () => telaTreinar(), desempenho: telaDesempenho, conta: telaConta })[t.dataset.tela]();
+  ({ inicio: telaInicio, treinar: () => telaTreinar(), desempenho: telaDesempenho, conta: telaConta, admin: telaAdmin })[t.dataset.tela]();
 });
 document.getElementById("selo").onclick = () => telaConcurso(false);
 function marcarNav(t) { $abas.querySelectorAll("button").forEach(b => b.classList.toggle("ativo", b.dataset.tela === t)); window.scrollTo(0, 0); }
@@ -377,13 +448,13 @@ function telaConta() {
   marcarNav("conta");
   $app.innerHTML = `
   <h1>Conta</h1>
-  <div class="card"><p class="sub">Usuário</p><b>${esc(usuario.nome)}</b>
+  <div class="card"><p class="sub">Aluno</p><b>${esc(usuario.nome)}</b><p class="sub">${esc(usuario.id)}${usuario.validade ? " · acesso até " + fmtData(usuario.validade) : ""}</p>
     <p class="sub" style="margin-top:12px">Concurso</p><b>${conc().titulo}</b>
     <button class="btn sec" id="trocar">Trocar de concurso</button></div>
   ${blocoInstalar()}
-  <div class="card"><b>☁ Desempenho salvo na nuvem</b><p class="sub">Seu desempenho fica guardado junto com a sua chave. Entre com ela em qualquer celular e continue de onde parou.</p></div>
+  <div class="card"><b>☁ Desempenho salvo na nuvem</b><p class="sub">Seu desempenho fica guardado na sua conta. Entre com o seu email e senha em qualquer celular e continue de onde parou.</p></div>
   <button class="btn sec perigo" id="zerar">Zerar meu desempenho</button>
-  <button class="btn" id="sair">Sair (trocar de usuário)</button>
+  <button class="btn" id="sair">Sair da conta</button>
   <p class="dica" style="text-align:center">${QUESTOES.length} questões no banco</p>`;
   ligarInstalar();
   document.getElementById("trocar").onclick = () => telaConcurso(false);
@@ -392,7 +463,69 @@ function telaConta() {
     if (b.dataset.conf) { prog = { respostas: {}, dias: {}, concurso: prog.concurso }; salvarProg(); telaInicio(); }
     else { b.dataset.conf = 1; b.textContent = "Toque de novo para confirmar"; }
   };
-  document.getElementById("sair").onclick = async () => { clearTimeout(timerSync); await sincronizar(); ["bq_chave", "bq_cache", chaveProg(usuario.id)].forEach(k => localStorage.removeItem(k)); usuario = null; prog = null; chaveAtual = null; QUESTOES = []; telaLogin(); };
+  document.getElementById("sair").onclick = async () => { clearTimeout(timerSync); await sincronizar(); ["bq_cache", chaveProg(usuario.id)].forEach(k => localStorage.removeItem(k)); await sb.auth.signOut(); usuario = null; prog = null; QUESTOES = []; telaLogin(); };
+}
+
+
+
+/* ---------- administrador: liberar e bloquear alunos ---------- */
+async function telaAdmin(msg) {
+  marcarNav("admin");
+  $app.innerHTML = `<h1>Alunos</h1><p class="carregando">Carregando…</p>`;
+  let lista;
+  try { lista = await rpc("admin_listar"); } catch (e) { $app.innerHTML = `<h1>Alunos</h1><p class="erro">${esc(traduzErro(e.message))}</p>`; return; }
+  const ativos = lista.filter(a => a.ativo && (!a.validade || a.validade >= hoje())).length;
+  const linha = a => {
+    const vencido = a.validade && a.validade < hoje();
+    const st = !a.ativo ? `<span class="chip st-bloq">Bloqueado</span>` : vencido ? `<span class="chip st-bloq">Vencido</span>` : `<span class="chip st-ok">Ativo</span>`;
+    return `<div class="aluno">
+      <div class="al-top"><div><b>${esc(a.nome || a.email.split("@")[0])}</b>${a.admin ? ` <span class="chip">admin</span>` : ""}<div class="sub">${esc(a.email)}</div></div>${st}</div>
+      <div class="sub">${a.cadastrou ? "Já criou a senha" : "Ainda não criou a senha"} · ${a.feitas} questões feitas${a.validade ? " · até " + fmtData(a.validade) : ""}</div>
+      ${a.admin ? "" : `<div class="linha al-bt">
+        <button class="btn sec mini" data-ed="${esc(a.email)}">Editar</button>
+        <button class="btn mini ${a.ativo ? "perigo-cheio" : ""}" data-tg="${esc(a.email)}">${a.ativo ? "Bloquear" : "Liberar"}</button></div>`}
+    </div>`;
+  };
+  $app.innerHTML = `
+  <h1>Alunos</h1><p class="sub">${ativos} com acesso ativo · ${lista.length} no total</p>
+  <form class="card" id="f">
+    <b id="ftit">Liberar novo aluno</b>
+    <label>Email do aluno</label><input id="em" type="email" required placeholder="email que o aluno usou na compra">
+    <label>Nome (opcional)</label><input id="no">
+    <label>Acesso válido até (deixe vazio para sem vencimento)</label><input id="va" type="date">
+    <button class="btn">Liberar acesso</button>
+    ${msg ? `<p class="sucesso">${esc(msg)}</p>` : ""}
+    <p class="dica">Depois de liberar, mande para o aluno o link do app e diga para tocar em <b>Primeiro acesso</b> e criar a senha com esse mesmo email.</p>
+  </form>
+  <input id="busca" placeholder="Buscar por nome ou email" style="margin-top:4px">
+  <div id="lista">${lista.map(linha).join("")}</div>`;
+  const f = document.getElementById("f");
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    try { await rpc("admin_salvar", { email: f.em.value, nome: f.no.value, ativo: true, validade: f.va.value || null }); telaAdmin("Pronto! " + f.em.value.trim().toLowerCase() + " está liberado."); }
+    catch (e) { alertaForm(traduzErro(e.message)); }
+  };
+  const alertaForm = m => { const p = document.createElement("p"); p.className = "erro"; p.textContent = m; f.appendChild(p); };
+  document.getElementById("busca").oninput = ev => {
+    const t = ev.target.value.toLowerCase();
+    document.getElementById("lista").innerHTML = lista.filter(a => (a.email + " " + (a.nome || "")).toLowerCase().includes(t)).map(linha).join("");
+    ligar();
+  };
+  const ligar = () => {
+    $app.querySelectorAll("[data-tg]").forEach(b => b.onclick = async () => {
+      const a = lista.find(x => x.email === b.dataset.tg);
+      if (a.ativo && !b.dataset.conf) { b.dataset.conf = 1; b.textContent = "Confirmar bloqueio"; return; }
+      await rpc("admin_salvar", { email: a.email, nome: a.nome || "", ativo: !a.ativo, validade: a.validade });
+      telaAdmin(a.ativo ? a.email + " foi bloqueado." : a.email + " foi liberado.");
+    });
+    $app.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => {
+      const a = lista.find(x => x.email === b.dataset.ed);
+      f.em.value = a.email; f.no.value = a.nome || ""; f.va.value = a.validade || "";
+      document.getElementById("ftit").textContent = "Editar aluno"; f.querySelector(".btn").textContent = "Salvar alterações";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  };
+  ligar();
 }
 
 iniciar();
