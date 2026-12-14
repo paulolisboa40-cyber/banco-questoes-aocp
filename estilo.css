@@ -92,3 +92,4 @@ textarea{width:100%;min-height:80px;font-size:13px;border-radius:10px;border:1px
 .al-bt{margin-top:4px}.btn.mini{padding:9px;font-size:14px;margin-top:8px}
 .btn.perigo-cheio{background:var(--err)}
 .chip.st-ok{color:var(--ok);border-color:var(--ok)}.chip.st-bloq{color:var(--err);border-color:var(--err)}
+.comprar{text-align:center}.comprar p{margin:4px 0 0}a.btn{text-decoration:none;text-align:center}

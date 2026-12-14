@@ -6,6 +6,8 @@
 /* Endereço e chave pública do Supabase. A chave "publishable" é feita para ficar no app: as questões só saem para quem fez login com email liberado. */
 const SUPABASE_URL = "https://muanpcefevthokltkpxx.supabase.co";
 const SUPABASE_ANON = "sb_publishable_F10IB4ZEPHLPDUgi5EQbKA_a1H7WN2X";
+/* Link de compra (Kiwify). Deixe vazio para esconder o botão "Comprar acesso". */
+const COMPRAR_URL = "";
 const sb = window.SB_CLIENTE || supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 const $app = document.getElementById("app");
 const $topo = document.getElementById("topo");
@@ -133,6 +135,7 @@ function telaLogin(msg, modo = "entrar", ok) {
     ${campos[modo]}
     ${msg ? `<p class="${ok ? "sucesso" : "erro"}">${esc(msg)}</p>` : ""}
   </form>
+  ${COMPRAR_URL ? `<div class="card comprar"><b>Ainda não tem acesso?</b><p>Pague com Pix ou cartão e use o app na hora.</p><a class="btn" href="${esc(COMPRAR_URL)}" target="_blank" rel="noopener">🛒 Comprar acesso</a></div>` : ""}
   ${blocoInstalar()}`;
   ligarInstalar();
   $app.querySelectorAll("[data-m]").forEach(b => b.onclick = () => telaLogin("", b.dataset.m));
@@ -151,7 +154,7 @@ function telaLogin(msg, modo = "entrar", ok) {
       }
       if (modo === "cadastro") {
         if (f.se.value !== f.se2.value) return volta("As duas senhas não são iguais.");
-        if (!(await rpc("pode_cadastrar", { email }))) return volta("Este email ainda não foi liberado. Fale com quem vendeu o seu acesso.");
+        if (!(await rpc("pode_cadastrar", { email }))) return volta("Este email ainda não tem acesso. Se você acabou de comprar, espere 1 minuto e tente de novo, usando o mesmo email da compra.");
         const { data, error } = await sb.auth.signUp({ email, password: f.se.value, options: { emailRedirectTo: location.origin + location.pathname } });
         if (error) return volta(traduzErro(error.message));
         if (!data.session) return telaLogin("Quase lá! Enviamos um link para o seu email. Toque nele e depois entre com a sua senha.", "entrar", true);
@@ -480,7 +483,8 @@ async function telaAdmin(msg) {
     const st = !a.ativo ? `<span class="chip st-bloq">Bloqueado</span>` : vencido ? `<span class="chip st-bloq">Vencido</span>` : `<span class="chip st-ok">Ativo</span>`;
     return `<div class="aluno">
       <div class="al-top"><div><b>${esc(a.nome || a.email.split("@")[0])}</b>${a.admin ? ` <span class="chip">admin</span>` : ""}<div class="sub">${esc(a.email)}</div></div>${st}</div>
-      <div class="sub">${a.cadastrou ? "Já criou a senha" : "Ainda não criou a senha"} · ${a.feitas} questões feitas${a.validade ? " · até " + fmtData(a.validade) : ""}</div>
+      ${a.whatsapp ? `<a class="sub" href="https://wa.me/${esc(String(a.whatsapp).replace(/\D/g, ""))}" target="_blank" rel="noopener">WhatsApp ${esc(a.whatsapp)}</a>` : ""}
+      <div class="sub">${a.pedido ? "Compra Kiwify · " : ""}${a.cadastrou ? "Já criou a senha" : "Ainda não criou a senha"} · ${a.feitas} questões feitas${a.validade ? " · até " + fmtData(a.validade) : ""}</div>
       ${a.admin ? "" : `<div class="linha al-bt">
         <button class="btn sec mini" data-ed="${esc(a.email)}">Editar</button>
         <button class="btn mini ${a.ativo ? "perigo-cheio" : ""}" data-tg="${esc(a.email)}">${a.ativo ? "Bloquear" : "Liberar"}</button></div>`}
